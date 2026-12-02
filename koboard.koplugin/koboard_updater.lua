@@ -341,16 +341,24 @@ function Updater.install(zip_url, old_version, new_version, on_success)
             error(_("Could not create extraction folder: ") .. tostring(mkdir_err))
         end
 
-        local ok, err
-        if type(Device.unpackArchive) == "function" then
-            ok, err = Device:unpackArchive(zip_path, extract_dir, true)
-        else
-            local ret = os.execute("unzip -oq " .. shell_quote(zip_path)
-                .. " -d " .. shell_quote(extract_dir))
-            ok = command_succeeded(ret)
-            if not ok then
-                err = _("Could not extract the update archive.")
+        -- Prefer the platform unzip executable. Some KOReader builds expose
+        -- Device:unpackArchive() but their bundled archive backend fails on ZIPs
+        -- that Android's unzip handles correctly.
+        local ret = os.execute("unzip -oq " .. shell_quote(zip_path)
+            .. " -d " .. shell_quote(extract_dir))
+        local ok = command_succeeded(ret)
+        local err
+        if not ok and type(Device.unpackArchive) == "function" then
+            os.execute("rm -rf " .. shell_quote(extract_dir))
+            local ok_mkdir_fallback, mkdir_fallback_err = lfs.mkdir(extract_dir)
+            if not ok_mkdir_fallback then
+                error(_("Could not recreate extraction folder: ")
+                    .. tostring(mkdir_fallback_err))
             end
+            ok, err = Device:unpackArchive(zip_path, extract_dir, true)
+        end
+        if not ok and not err then
+            err = _("Could not extract the update archive.")
         end
         pcall(os.remove, zip_path)
 
