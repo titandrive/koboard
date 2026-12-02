@@ -4,6 +4,7 @@ import android.text.Editable;
 import android.text.Selection;
 import android.text.TextUtils;
 import android.util.Base64;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
@@ -170,6 +171,20 @@ public class KOBoardIC extends BaseInputConnection {
         return handled;
     }
 
+    // The printable character a key event types, or null. Control characters
+    // (Enter, Tab...) and dead keys are left to KOReader as before.
+    private static String typedText(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_MULTIPLE
+                && event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN) {
+            String chars = event.getCharacters();
+            return TextUtils.isEmpty(chars) ? null : chars;
+        }
+        int unicode = event.getUnicodeChar(event.getMetaState());
+        if (unicode == 0 || (unicode & KeyCharacterMap.COMBINING_ACCENT) != 0) return null;
+        if (Character.isISOControl(unicode)) return null;
+        return new String(Character.toChars(unicode));
+    }
+
     @Override
     public boolean sendKeyEvent(KeyEvent event) {
         if (event != null
@@ -180,6 +195,21 @@ public class KOBoardIC extends BaseInputConnection {
             synchronizing = false;
             emitState();
             return handled;
+        }
+        // Many keyboards (Boox's among them) send some characters, often the
+        // space, as key events rather than committed text. The default sends
+        // those to the window's input queue, which NativeActivity hands to
+        // KOReader's native input, where a plain character key does nothing:
+        // the character was lost. Type it into the editor instead.
+        if (event != null) {
+            String typed = typedText(event);
+            if (typed != null) {
+                if (event.getAction() == KeyEvent.ACTION_UP) return true;
+                int repeat = event.getAction() == KeyEvent.ACTION_DOWN ? 1 : Math.max(1, event.getRepeatCount());
+                StringBuilder text = new StringBuilder();
+                for (int i = 0; i < repeat; i++) text.append(typed);
+                return commitText(text, 1);
+            }
         }
         return super.sendKeyEvent(event);
     }
